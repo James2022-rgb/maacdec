@@ -42,6 +42,34 @@ if(NOT TARGET fdk-aac)
   FetchContent_MakeAvailable(fdk-aac)
   if(TARGET fdk-aac)
     set_target_properties(fdk-aac PROPERTIES FOLDER "external/fdk-aac")
+
+    # Android NDK shim for libfdk-aac's AOSP-internal include.
+    # libSBRdec/src/lpp_tran.cpp does:
+    #   #ifdef __ANDROID__
+    #   #include "log/log.h"
+    #   #endif
+    # and calls `android_errorWriteLog(0x534e4554, "112160868")` at
+    # two security-fix sites (the "SNET" + AOSP-issue-id tag pattern
+    # AOSP uses for security event reporting). Both `log/log.h` (an
+    # AOSP system/core header) and `android_errorWriteLog` (an
+    # internal liblog symbol) are absent from the NDK, so an NDK
+    # build fails on both the include and the call. Drop a private
+    # shim header that no-ops the function -- the security event
+    # logging only matters inside the AOSP build.
+    if(ANDROID)
+      set(_fdk_aac_log_stub_dir "${CMAKE_CURRENT_BINARY_DIR}/fdk_aac_log_stub")
+      file(WRITE "${_fdk_aac_log_stub_dir}/log/log.h"
+        "// Stub for libfdk-aac's AOSP-only liblog usage on NDK builds.\n"
+        "#pragma once\n"
+        "#ifdef __cplusplus\n"
+        "extern \"C\" {\n"
+        "#endif\n"
+        "static inline int android_errorWriteLog(int /*tag*/, const char* /*subTag*/) { return 0; }\n"
+        "#ifdef __cplusplus\n"
+        "}\n"
+        "#endif\n")
+      target_include_directories(fdk-aac PRIVATE "${_fdk_aac_log_stub_dir}")
+    endif()
   endif()
 endif()
 
